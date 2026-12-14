@@ -1,0 +1,30 @@
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+secrets.json
+*secret*.json
+!secrets.example.json
+*credentials*.json
+*.pem
+*.key
+
+# Base de datos local SQLite
+*.db
+*.sqlite
+*.sqlite3
+
+# Python y empaquetado
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+
+# Sistema y editores
+.DS_Store
+*.log

@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lidl-plus-mcp"
+version = "0.1.0"
+description = "Servidor MCP modular para Lidl Plus con soporte opcional para Gemini, bot de Telegram y despliegue serverless a 0 EUR en Google Cloud."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28.0",
+    "lidlplus-api>=0.0.3",
+    "mcp>=1.23.0,<2.0.0",
+    "pydantic>=2.10.0",
+    "python-dotenv>=1.0.1",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+ai = [
+    "google-genai>=1.20.0",
+]
+gcp = [
+    "fastapi>=0.115.0",
+    "google-cloud-firestore>=2.20.0",
+    "uvicorn[standard]>=0.34.0",
+]
+telegram = [
+    "httpx>=0.28.0",
+]
+all = [
+    "lidl-plus-mcp[ai,gcp,telegram]",
+]
+
+[project.scripts]
+lidl-mcp = "lidl_mcp.mcp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

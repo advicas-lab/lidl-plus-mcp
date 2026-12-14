@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+.env.*
+secrets.json
+__pycache__
+*.pyc
+*.db
+.venv
+README.md
+deploy
