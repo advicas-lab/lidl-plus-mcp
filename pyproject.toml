@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lidl-plus-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Modular MCP server for Lidl Plus with SQLite/Firestore storage, optional Gemini matching, Telegram bot & 0€ Google Cloud Run deploy."
 readme = "README.md"
 license = "MIT"

@@ -69,6 +69,8 @@ lidl-plus-mcp/
 * `list_coupons()` — Lists all available account coupons along with their `is_activated` status.
 * `activate_coupon(coupon_id)` — Activates a specific coupon on your Lidl Plus account by ID.
 * `find_matching_offers(min_purchases=None)` — Cross-references your frequent items against active offers and coupons. When `GEMINI_API_KEY` is configured, it combines exact Lidl article-code matching (`productIds`) with semantic matching for coupons and truncated receipt names; otherwise it gracefully degrades to exact ID matching with zero external LLM calls.
+* `get_spending_summary(year_month=None)` — Returns total Lidl spending, average receipt amount, and monthly breakdown (optionally filtered by `YYYY-MM` or `YYYY`).
+* `get_price_history(product_query, limit=10)` — Tracks historical unit prices, min/max, and percentage change for any product by partial name or article ID.
 
 ---
 
@@ -214,8 +216,20 @@ Access is strictly restricted to your configured `TELEGRAM_CHAT_ID` and validate
 * `/ofertas` — Matches your frequent products against active offers and coupons right now.
 * `/cupones` — Lists all account coupons (`✅` active / `⬜` inactive).
 * `/habituales` — Displays your top 25 most purchased items and last paid price.
+* `/gasto [YYYY-MM]` — Shows total spending, average receipt, and monthly breakdown.
 * `/revisar` — Syncs new receipts, auto-activates matching coupons, and sends new alerts.
 * `/ayuda` — Displays usage help and natural-language examples (e.g., *"Activate the mozzarella coupon"* or *"How much did I last pay for cashews?"*).
+
+---
+
+### Agnostic LLM Support (Gemini, OpenAI, Ollama, OpenRouter)
+
+Semantic offer matching (`find_matching_offers`) and the interactive Telegram assistant work with multiple providers via `LLM_PROVIDER`:
+
+* **`auto` (default):** uses Gemini if `GEMINI_API_KEY` is set, or any OpenAI-compatible endpoint if `LLM_API_KEY` / `LLM_BASE_URL` is configured. If none is set, degrades gracefully to exact article-ID matching.
+* **`ollama` (100% local, zero extra dependencies):** set `LLM_PROVIDER=ollama`, `LLM_MODEL=qwen2.5:7b` (and optional `LLM_BASE_URL=http://localhost:11434/v1`).
+* **`openai` (OpenAI, OpenRouter, Groq, LM Studio, vLLM):** set `LLM_PROVIDER=openai`, `LLM_API_KEY=...`, `LLM_MODEL=gpt-4o-mini` (and optional `LLM_BASE_URL`).
+* **`gemini`:** install `pip install ".[ai]"` and set `GEMINI_API_KEY`.
 
 ---
 

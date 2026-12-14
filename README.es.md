@@ -34,6 +34,8 @@ Servidor **Model Context Protocol (MCP)** modular para **Lidl Plus** escrito en 
 * `list_coupons()` — Lista todos los cupones disponibles en tu cuenta con su estado `is_activated`.
 * `activate_coupon(coupon_id)` — Activa un cupón concreto en tu cuenta de Lidl Plus mediante su ID.
 * `find_matching_offers(min_purchases=None)` — Cruza tus habituales contra el folleto y los cupones. Con `GEMINI_API_KEY` combina cruce exacto por código de artículo (`productIds`) y análisis semántico para cupones y nombres truncados de ticket; sin clave de Gemini ejecuta el cruce exacto sin requerir API externa.
+* `get_spending_summary(year_month=None)` — Devuelve el gasto total en Lidl, ticket medio y desglose mensual (filtrable por `YYYY-MM` o `YYYY`).
+* `get_price_history(product_query, limit=10)` — Consulta el histórico de precios unitarios, mínimo, máximo y porcentaje de variación de cualquier producto.
 
 ---
 
@@ -209,9 +211,21 @@ El bot responde únicamente al `TELEGRAM_CHAT_ID` autorizado:
 * `/ofertas` — Cruza tus productos habituales contra el folleto y cupones vigentes hoy.
 * `/cupones` — Muestra todos tus cupones disponibles (`✅` activos / `⬜` pendientes).
 * `/habituales` — Lista tus 25 productos más comprados con su último precio pagado.
+* `/gasto [YYYY-MM]` — Muestra el gasto total, el ticket medio y el desglose mensual.
 * `/revisar` — Sincroniza tickets nuevos, auto-activa cupones coincidentes y envía alertas nuevas.
 * `/ayuda` — Muestra ejemplos de uso.
 * **Texto libre:** puedes preguntarle cosas como *«¿Está en oferta la pasta o la bebida de avena?»* o *«Actívame el cupón de mozzarella»*; Gemini invocará las herramientas reales de tu cuenta antes de contestar.
+
+---
+
+## Soporte LLM agnóstico (Gemini, OpenAI, Ollama, OpenRouter)
+
+El cruce semántico (`find_matching_offers`) y el asistente interactivo de Telegram soportan varios proveedores mediante `LLM_PROVIDER`:
+
+* **`auto` (por defecto):** usa Gemini si defines `GEMINI_API_KEY`, o un endpoint compatible con OpenAI si defines `LLM_API_KEY` / `LLM_BASE_URL`. Sin ninguno configurado, degrada al cruce exacto por código de artículo.
+* **`ollama` (100 % local, sin dependencias extra):** configura `LLM_PROVIDER=ollama` y `LLM_MODEL=qwen2.5:7b` (opcionalmente `LLM_BASE_URL=http://localhost:11434/v1`).
+* **`openai` (OpenAI, OpenRouter, Groq, LM Studio, vLLM):** configura `LLM_PROVIDER=openai`, `LLM_API_KEY=...`, `LLM_MODEL=gpt-4o-mini` (y `LLM_BASE_URL` si usas otro proveedor).
+* **`gemini`:** instala con `pip install ".[ai]"` y define `GEMINI_API_KEY`.
 
 ---
 
