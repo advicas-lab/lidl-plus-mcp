@@ -1,5 +1,8 @@
 # Lidl Plus MCP & Automated Watcher
 
+[![CI](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Servidor **Model Context Protocol (MCP)** modular para **Lidl Plus** escrito en Python, diseñado con arquitectura desacoplada para funcionar en dos modos según lo que necesites:
 
 1. **Modo MCP Local (2 minutos, 0 configuraciones en la nube):** conecta tus tickets, productos habituales, folleto semanal y cupones de Lidl Plus directamente a **Claude Desktop**, **Cursor**, **T3 Code** o cualquier cliente MCP mediante transporte `stdio` y almacenamiento **SQLite** local.
