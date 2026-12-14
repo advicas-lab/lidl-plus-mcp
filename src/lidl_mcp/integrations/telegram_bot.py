@@ -15,6 +15,7 @@ from lidl_mcp.core.lidl_client import (
     get_compact_offers,
     sync_new_receipts,
 )
+from lidl_mcp.core.llm import ToolSpec, chat_with_tools
 from lidl_mcp.core.matcher import match_offers
 from lidl_mcp.storage.factory import get_storage
 
@@ -252,14 +253,8 @@ def _format_current_matches_html() -> str:
     return "\n".join(lines)
 
 
-def _ask_gemini_assistant(user_text: str) -> str:
+def _ask_llm_assistant(user_text: str) -> str:
     settings = get_settings()
-    api_key = settings.require_gemini_key()
-
-    from google import genai
-    from google.genai import types
-
-    client = genai.Client(api_key=api_key)
 
     def consultar_habituales() -> list[dict[str, Any]]:
         """Devuelve el historial de productos comprados en Lidl con su frecuencia y último precio."""
@@ -325,6 +320,81 @@ def _ask_gemini_assistant(user_text: str) -> str:
         """Sincroniza los tickets nuevos de Lidl Plus en el almacenamiento."""
         return sync_new_receipts(2)
 
+    empty_schema: dict[str, Any] = {"type": "object", "properties": {}}
+    tools = [
+        ToolSpec(
+            name="consultar_habituales",
+            description="Devuelve el historial de productos comprados en Lidl con su frecuencia y último precio.",
+            parameters=empty_schema,
+            handler=consultar_habituales,
+        ),
+        ToolSpec(
+            name="consultar_ofertas_folleto",
+            description="Devuelve las ofertas vigentes del folleto en la tienda habitual de Lidl.",
+            parameters=empty_schema,
+            handler=consultar_ofertas_folleto,
+        ),
+        ToolSpec(
+            name="consultar_cupones",
+            description="Devuelve los cupones disponibles en Lidl Plus con su id, título, descuento y estado is_activated.",
+            parameters=empty_schema,
+            handler=consultar_cupones,
+        ),
+        ToolSpec(
+            name="activar_cupon",
+            description="Activa en Lidl Plus un cupón concreto usando su ID exacto obtenido con consultar_cupones.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "coupon_id": {"type": "string", "description": "ID exacto del cupón"}
+                },
+                "required": ["coupon_id"],
+            },
+            handler=activar_cupon,
+        ),
+        ToolSpec(
+            name="buscar_ofertas_en_habituales",
+            description="Cruza automáticamente los productos habituales contra las ofertas y cupones actuales.",
+            parameters=empty_schema,
+            handler=buscar_ofertas_en_habituales,
+        ),
+        ToolSpec(
+            name="consultar_resumen_gasto",
+            description="Devuelve el gasto total en Lidl, ticket medio y desglose mensual.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "year_month": {
+                        "type": "string",
+                        "description": "Opcional: mes 'YYYY-MM' o año 'YYYY' para filtrar.",
+                    }
+                },
+            },
+            handler=consultar_resumen_gasto,
+        ),
+        ToolSpec(
+            name="consultar_historial_precios",
+            description="Consulta el histórico de precios, mínimo, máximo y porcentaje de subida/bajada de un producto.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "product_query": {
+                        "type": "string",
+                        "description": "Nombre parcial o código de artículo del producto.",
+                    }
+                },
+                "required": ["product_query"],
+            },
+            handler=consultar_historial_precios,
+        ),
+        ToolSpec(
+            name="sincronizar_tickets",
+            description="Sincroniza los tickets nuevos de Lidl Plus en el almacenamiento.",
+            parameters=empty_schema,
+            handler=sincronizar_tickets,
+        ),
+    ]
+
     system_instruction = (
         f"Eres el asistente personal de Lidl Plus ({settings.lidl_country}) del usuario, respondiendo por Telegram. "
         "Usa siempre las herramientas disponibles para consultar datos reales antes de contestar; nunca inventes ofertas ni precios. "
@@ -333,30 +403,17 @@ def _ask_gemini_assistant(user_text: str) -> str:
         "Responde en español, de forma directa y concisa, usando viñetas simples y **negritas** (no uses tablas Markdown)."
     )
 
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=user_text,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            temperature=0.2,
-            tools=[
-                consultar_habituales,
-                consultar_ofertas_folleto,
-                consultar_cupones,
-                activar_cupon,
-                buscar_ofertas_en_habituales,
-                consultar_resumen_gasto,
-                consultar_historial_precios,
-                sincronizar_tickets,
-            ],
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                maximum_remote_calls=6
-            ),
-        ),
+    return chat_with_tools(
+        user_text=user_text,
+        system_instruction=system_instruction,
+        tools=tools,
+        temperature=0.2,
+        max_rounds=6,
     )
-    return (
-        response.text or "No he podido generar una respuesta. Inténtalo de nuevo."
-    ).strip()
+
+
+# Alias de retrocompatibilidad
+_ask_gemini_assistant = _ask_llm_assistant
 
 
 async def handle_telegram_update(update: dict[str, Any], run_cron_fn: Any) -> dict[str, str]:
@@ -410,7 +467,7 @@ async def handle_telegram_update(update: dict[str, Any], run_cron_fn: Any) -> di
             )
             await send_telegram_reply(chat_id, summary, already_html=True)
         else:
-            reply = await asyncio.to_thread(_ask_gemini_assistant, text)
+            reply = await asyncio.to_thread(_ask_llm_assistant, text)
             await send_telegram_reply(chat_id, reply, already_html=False)
     except Exception as exc:
         logger.exception("Error procesando mensaje de Telegram")

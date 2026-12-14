@@ -20,14 +20,31 @@ class Settings(BaseModel):
     min_purchases: int = 2
     max_receipt_pages: int = 3
 
-    # Módulos opcionales
+    # Módulos opcionales: LLM agnóstico (Gemini, OpenAI, Ollama, OpenRouter, etc.)
+    llm_provider: Literal["auto", "gemini", "openai", "ollama"] = "auto"
+    llm_api_key: str | None = None
+    llm_base_url: str | None = None
+    llm_model: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
+
+    # Módulos opcionales: Telegram y autenticación HTTP
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
     mcp_bearer_token: str | None = None
 
+    @field_validator("llm_provider", mode="before")
+    @classmethod
+    def _normalize_provider(cls, value: Any) -> str:
+        if value is None:
+            return "auto"
+        text = str(value).strip().lower()
+        return text or "auto"
+
     @field_validator(
+        "llm_api_key",
+        "llm_base_url",
+        "llm_model",
         "gemini_api_key",
         "telegram_bot_token",
         "telegram_chat_id",
@@ -40,6 +57,57 @@ class Settings(BaseModel):
             return None
         text = str(value).strip()
         return text or None
+
+    def resolve_llm_config(self) -> dict[str, str] | None:
+        """Resuelve el proveedor LLM activo o devuelve None si no hay ninguno configurado."""
+        provider = self.llm_provider
+        if provider == "auto":
+            if self.llm_api_key or self.llm_base_url:
+                provider = "openai"
+            elif self.gemini_api_key:
+                provider = "gemini"
+            else:
+                return None
+
+        if provider == "gemini":
+            api_key = self.gemini_api_key or self.llm_api_key
+            if not api_key:
+                return None
+            return {
+                "provider": "gemini",
+                "api_key": api_key,
+                "model": self.llm_model or self.gemini_model,
+                "base_url": "",
+            }
+
+        if provider == "ollama":
+            base_url = (self.llm_base_url or "http://localhost:11434/v1").rstrip("/")
+            return {
+                "provider": "openai",
+                "api_key": self.llm_api_key or "ollama",
+                "model": self.llm_model or "qwen2.5:7b",
+                "base_url": base_url,
+            }
+
+        # provider == "openai" (OpenAI, OpenRouter, Groq, LM Studio, vLLM, etc.)
+        base_url = (self.llm_base_url or "https://api.openai.com/v1").rstrip("/")
+        if base_url == "https://api.openai.com/v1" and not self.llm_api_key:
+            return None
+        return {
+            "provider": "openai",
+            "api_key": self.llm_api_key or "local-no-key",
+            "model": self.llm_model or "gpt-4o-mini",
+            "base_url": base_url,
+        }
+
+    def require_llm_config(self) -> dict[str, str]:
+        cfg = self.resolve_llm_config()
+        if cfg is None:
+            raise RuntimeError(
+                "No hay ningún proveedor LLM configurado. Define GEMINI_API_KEY, "
+                "LLM_PROVIDER=ollama o LLM_PROVIDER=openai junto con LLM_API_KEY."
+            )
+        return cfg
 
     def require_gemini_key(self) -> str:
         if not self.gemini_api_key:

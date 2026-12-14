@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from lidl_mcp.config import get_settings
+from lidl_mcp.core.llm import generate_structured_json
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +124,7 @@ def match_offers(
     offers: list[dict[str, Any]],
     coupons: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Cruza habituales contra ofertas (exacto + semántico opcional con Gemini)."""
+    """Cruza habituales contra ofertas (exacto + semántico opcional vía Gemini/OpenAI/Ollama)."""
     if not habituales or (not offers and not coupons):
         return []
 
@@ -135,22 +136,10 @@ def match_offers(
     if not remaining_offers and not product_coupons:
         return exact_matches
 
-    # 2. Degradación elegante si no hay GEMINI_API_KEY o extra [ai] instalado
     settings = get_settings()
-    if not settings.gemini_api_key:
-        logger.info("GEMINI_API_KEY no configurada; devolviendo solo coincidencias exactas.")
+    if settings.resolve_llm_config() is None:
+        logger.info("Sin proveedor LLM configurado; devolviendo solo coincidencias exactas.")
         return exact_matches
-
-    try:
-        from google import genai
-        from google.genai import types
-    except ImportError:
-        logger.warning(
-            'google-genai no instalado (pip install ".[ai]"); devolviendo solo coincidencias exactas.'
-        )
-        return exact_matches
-
-    client = genai.Client(api_key=settings.gemini_api_key)
 
     compact_habituales = [
         {"name": h["name"], "count": h["count"], "last_price": h.get("last_price")}
@@ -179,7 +168,7 @@ Reglas:
 2. Si un producto habitual tiene nombre genérico en el ticket (ej. "PASTA") y una oferta o cupón es una variedad estándar de ese mismo producto (ej. "Pasta tiburón", "Macarrones", "Mozzarella rallada" frente a "MOZZARELLA", "Champiñón laminado" frente a "CHAMPIÑON"), SÍ debes incluirlo con confidence="media".
 3. Mantén el rigor frente a productos realmente distintos o incompatibles: leche de vaca NO coincide con bebida de avena; yogur azucarado NO coincide con griego natural; fideos asiáticos wok NO coinciden con pasta básica si ya existe un producto más específico; snacks o bollería NO coinciden con básicos de despensa.
 4. Revisa con especial atención TODOS los elementos de CUPONES DE PRODUCTO, ya que los cupones no tienen código de barras y dependen completamente de este cruce.
-5. Copia exactamente el "id" de la oferta o cupón y el "name" del producto habitual. Si no hay coincidencias, devuelve una lista vacía.
+5. Copia exactamente el "id" de la oferta o cupón y el "name" del producto habitual. Si no hay coincidencias, devuelve {{"matches": []}}.
 
 PRODUCTOS HABITUALES:
 {json.dumps(compact_habituales, ensure_ascii=False)}
@@ -191,17 +180,9 @@ CUPONES DE PRODUCTO:
 {json.dumps(product_coupons, ensure_ascii=False)}
 """
 
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.1,
-            response_mime_type="application/json",
-            response_schema=MatchReport,
-        ),
-    )
+    report = generate_structured_json(prompt=prompt, schema=MatchReport, temperature=0.1)
+    if report is None:
+        return exact_matches
 
-    report = MatchReport.model_validate_json(response.text)
     semantic_matches = [m.model_dump() for m in report.matches]
-
     return exact_matches + semantic_matches
