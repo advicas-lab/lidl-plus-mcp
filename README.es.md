@@ -2,6 +2,7 @@
 
 [English](README.md) | **Español**
 
+[![PyPI version](https://img.shields.io/pypi/v/lidl-plus-mcp.svg)](https://pypi.org/project/lidl-plus-mcp/)
 [![CI](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
