@@ -26,6 +26,7 @@ BOT_COMMANDS = [
     {"command": "ofertas", "description": "Ofertas y cupones en tus habituales hoy"},
     {"command": "cupones", "description": "Ver todos los cupones de tu cuenta"},
     {"command": "habituales", "description": "Top productos que más compras"},
+    {"command": "gasto", "description": "Resumen de gasto en Lidl (ej. /gasto 2026-12)"},
     {"command": "revisar", "description": "Sincronizar tickets y auto-activar cupones"},
     {"command": "ayuda", "description": "Ver comandos y ejemplos de preguntas"},
 ]
@@ -131,12 +132,48 @@ def _help_html() -> str:
         "• /ofertas — Coincidencias actuales en tus habituales\n"
         "• /cupones — Lista completa de tus cupones\n"
         "• /habituales — Top productos que más compras\n"
+        "• /gasto [YYYY-MM] — Resumen de gasto y ticket medio\n"
         "• /revisar — Sincronizar tickets y auto-activar cupones\n\n"
         "<b>O escríbeme directamente, por ejemplo:</b>\n"
         "• <i>¿Está en oferta la bebida de avena o la pasta?</i>\n"
-        "• <i>Actívame el cupón de mozzarella</i>\n"
-        "• <i>¿Cuánto pagué la última vez por los anacardos?</i>"
+        "• <i>¿Cuánto he gastado en Lidl este mes?</i>\n"
+        "• <i>¿Cómo ha evolucionado el precio del aguacate?</i>\n"
+        "• <i>Actívame el cupón de mozzarella</i>"
     )
+
+
+def _format_spending_html(year_month: str | None = None) -> str:
+    summary = get_storage().get_spending_summary(year_month=year_month)
+    if summary["tickets_count"] == 0:
+        label = html.escape(year_month) if year_month else "el historial"
+        return f"No hay tickets registrados para {label}."
+
+    period = html.escape(summary["period"])
+    avg = (
+        f"{summary['average_ticket']:.2f} €"
+        if summary["average_ticket"] is not None
+        else "N/D"
+    )
+    lines = [
+        f"<b>💶 Resumen de gasto Lidl ({period})</b>\n",
+        f"• Total acumulado: <b>{summary['total_spent']:.2f} €</b>",
+        f"• Tickets contabilizados: {summary['tickets_with_amount']} de {summary['tickets_count']}",
+        f"• Ticket medio: <b>{avg}</b>",
+    ]
+    if summary["tickets_without_amount"] > 0:
+        lines.append(
+            f"<i>({summary['tickets_without_amount']} tickets antiguos sin importe guardado)</i>"
+        )
+
+    by_month = summary.get("by_month") or []
+    if len(by_month) > 1:
+        lines.append("\n<b>Desglose por mes:</b>")
+        for m in by_month[:12]:
+            lines.append(
+                f"• <code>{html.escape(m['month'])}</code> — "
+                f"<b>{m['total_spent']:.2f} €</b> ({m['tickets_count']} tickets)"
+            )
+    return "\n".join(lines)
 
 
 def _format_habituales_html() -> str:
@@ -276,6 +313,14 @@ def _ask_gemini_assistant(user_text: str) -> str:
         coupons = get_compact_coupons()
         return match_offers(habituales, offers, coupons)
 
+    def consultar_resumen_gasto(year_month: str | None = None) -> dict[str, Any]:
+        """Devuelve el gasto total en Lidl, ticket medio y desglose mensual. Pasa 'YYYY-MM' para filtrar un mes concreto."""
+        return get_storage().get_spending_summary(year_month=year_month)
+
+    def consultar_historial_precios(product_query: str) -> list[dict[str, Any]]:
+        """Consulta el histórico de precios, mínimo, máximo y porcentaje de subida/bajada de un producto."""
+        return get_storage().get_price_history(product_query=product_query, limit=10)
+
     def sincronizar_tickets() -> dict[str, Any]:
         """Sincroniza los tickets nuevos de Lidl Plus en el almacenamiento."""
         return sync_new_receipts(2)
@@ -300,6 +345,8 @@ def _ask_gemini_assistant(user_text: str) -> str:
                 consultar_cupones,
                 activar_cupon,
                 buscar_ofertas_en_habituales,
+                consultar_resumen_gasto,
+                consultar_historial_precios,
                 sincronizar_tickets,
             ],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(
@@ -332,13 +379,18 @@ async def handle_telegram_update(update: dict[str, Any], run_cron_fn: Any) -> di
         return {"status": "forbidden_chat"}
 
     await _send_chat_action(chat_id, "typing")
-    cmd = text.split()[0].lower().split("@")[0]
+    parts = text.split()
+    cmd = parts[0].lower().split("@")[0]
 
     try:
         if cmd in ("/start", "/ayuda", "/help"):
             await send_telegram_reply(chat_id, _help_html(), already_html=True)
         elif cmd == "/habituales":
             reply = await asyncio.to_thread(_format_habituales_html)
+            await send_telegram_reply(chat_id, reply, already_html=True)
+        elif cmd == "/gasto":
+            period = parts[1].strip() if len(parts) > 1 else None
+            reply = await asyncio.to_thread(_format_spending_html, period)
             await send_telegram_reply(chat_id, reply, already_html=True)
         elif cmd == "/cupones":
             reply = await asyncio.to_thread(_format_coupons_html)

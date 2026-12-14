@@ -4,7 +4,13 @@ from typing import Any
 from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
-from lidl_mcp.storage.base import make_doc_id, normalize_name
+from lidl_mcp.storage.base import (
+    aggregate_spending,
+    compute_price_stats,
+    make_doc_id,
+    normalize_name,
+    strip_accents,
+)
 
 
 class FirestoreStorage:
@@ -30,19 +36,22 @@ class FirestoreStorage:
         ticket_id: str,
         ticket_date: str,
         items: list[dict[str, Any]],
+        total_amount: float | None = None,
     ) -> None:
         batch = self.db.batch()
         now_iso = datetime.now(timezone.utc).isoformat()
+        seen_date = (ticket_date or now_iso)[:10]
+
+        ticket_payload: dict[str, Any] = {
+            "ticket_date": ticket_date,
+            "items_count": len(items),
+            "processed_at": now_iso,
+        }
+        if total_amount is not None:
+            ticket_payload["total_amount"] = round(float(total_amount), 2)
 
         ticket_ref = self.db.collection("tickets_procesados").document(str(ticket_id))
-        batch.set(
-            ticket_ref,
-            {
-                "ticket_date": ticket_date,
-                "items_count": len(items),
-                "processed_at": now_iso,
-            },
-        )
+        batch.set(ticket_ref, ticket_payload)
 
         for item in items:
             raw_name = str(item.get("name") or "").strip()
@@ -64,7 +73,11 @@ class FirestoreStorage:
                 "updated_at": now_iso,
             }
             if item.get("unit_price") is not None:
-                payload["last_price"] = item["unit_price"]
+                price_val = round(float(item["unit_price"]), 2)
+                payload["last_price"] = price_val
+                payload["price_history"] = firestore.ArrayUnion(
+                    [{"date": seen_date, "price": price_val}]
+                )
 
             batch.set(prod_ref, payload, merge=True)
 
@@ -94,6 +107,70 @@ class FirestoreStorage:
                 }
             )
         return results
+
+    def get_spending_summary(self, year_month: str | None = None) -> dict[str, Any]:
+        prefix = (year_month or "").strip()
+        col = self.db.collection("tickets_procesados")
+        if prefix:
+            query = col.where(
+                filter=FieldFilter("ticket_date", ">=", prefix)
+            ).where(
+                filter=FieldFilter("ticket_date", "<=", f"{prefix}\uf8ff")
+            )
+            docs = query.stream()
+        else:
+            docs = col.stream()
+
+        tickets: list[dict[str, Any]] = []
+        for doc in docs:
+            data = doc.to_dict() or {}
+            tickets.append(
+                {
+                    "ticket_id": doc.id,
+                    "ticket_date": data.get("ticket_date", ""),
+                    "total_amount": data.get("total_amount"),
+                }
+            )
+        return aggregate_spending(tickets, year_month=prefix or None)
+
+    def get_price_history(
+        self,
+        product_query: str,
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        needle = strip_accents(product_query)
+        if not needle:
+            return []
+
+        matches: list[dict[str, Any]] = []
+        for doc in self.db.collection("habituales").stream():
+            data = doc.to_dict() or {}
+            raw_name = str(data.get("raw_name") or "")
+            art_id = str(data.get("art_id") or "")
+            if needle not in strip_accents(raw_name) and needle != strip_accents(art_id):
+                continue
+
+            history = data.get("price_history") or []
+            if not history and data.get("last_price") is not None:
+                history = [
+                    {
+                        "date": str(data.get("last_seen") or "")[:10],
+                        "price": data["last_price"],
+                    }
+                ]
+
+            stats = compute_price_stats(history)
+            matches.append(
+                {
+                    "art_id": art_id,
+                    "name": raw_name,
+                    "count": data.get("count", 0),
+                    **stats,
+                }
+            )
+
+        matches.sort(key=lambda x: (-int(x.get("count", 0)), str(x.get("name", ""))))
+        return matches[: int(limit)]
 
     def filter_unnotified(self, matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
         pending: list[dict[str, Any]] = []

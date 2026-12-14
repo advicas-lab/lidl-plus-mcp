@@ -3,7 +3,13 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from lidl_mcp.storage.base import make_doc_id, normalize_name
+from lidl_mcp.storage.base import (
+    aggregate_spending,
+    compute_price_stats,
+    make_doc_id,
+    normalize_name,
+    strip_accents,
+)
 
 
 class SQLiteStorage:
@@ -27,6 +33,7 @@ class SQLiteStorage:
                     ticket_id TEXT PRIMARY KEY,
                     ticket_date TEXT,
                     items_count INTEGER NOT NULL DEFAULT 0,
+                    total_amount REAL,
                     processed_at TEXT NOT NULL
                 );
 
@@ -41,6 +48,16 @@ class SQLiteStorage:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS price_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    doc_id TEXT NOT NULL,
+                    art_id TEXT,
+                    ticket_id TEXT NOT NULL,
+                    ticket_date TEXT NOT NULL,
+                    unit_price REAL NOT NULL,
+                    UNIQUE(doc_id, ticket_id)
+                );
+
                 CREATE TABLE IF NOT EXISTS notificaciones (
                     dedup_key TEXT PRIMARY KEY,
                     offer_id TEXT,
@@ -52,6 +69,13 @@ class SQLiteStorage:
                 );
                 """
             )
+            # Migración segura para bases de datos creadas en v0.1.0
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(tickets_procesados)").fetchall()
+            }
+            if "total_amount" not in cols:
+                conn.execute("ALTER TABLE tickets_procesados ADD COLUMN total_amount REAL")
 
     def get_processed_ticket_ids(self) -> set[str]:
         with self._connect() as conn:
@@ -63,9 +87,11 @@ class SQLiteStorage:
         ticket_id: str,
         ticket_date: str,
         items: list[dict[str, Any]],
+        total_amount: float | None = None,
     ) -> None:
         now_iso = datetime.now(timezone.utc).isoformat()
-        seen_date = ticket_date or now_iso
+        seen_date = ticket_date or now_iso[:10]
+        total_val = round(float(total_amount), 2) if total_amount is not None else None
 
         with self._connect() as conn:
             exists = conn.execute(
@@ -77,10 +103,10 @@ class SQLiteStorage:
 
             conn.execute(
                 """
-                INSERT INTO tickets_procesados (ticket_id, ticket_date, items_count, processed_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO tickets_procesados (ticket_id, ticket_date, items_count, total_amount, processed_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (str(ticket_id), str(ticket_date or ""), len(items), now_iso),
+                (str(ticket_id), str(ticket_date or ""), len(items), total_val, now_iso),
             )
 
             for item in items:
@@ -96,7 +122,7 @@ class SQLiteStorage:
                 unit_price = item.get("unit_price")
                 if unit_price is None:
                     unit_price = item.get("price")
-                price_val = float(unit_price) if unit_price is not None else None
+                price_val = round(float(unit_price), 2) if unit_price is not None else None
 
                 current = conn.execute(
                     "SELECT raw_name, last_price, last_seen FROM habituales WHERE doc_id = ?",
@@ -132,6 +158,16 @@ class SQLiteStorage:
                         (art_id, new_name, norm, new_price, new_seen, now_iso, doc_id),
                     )
 
+                if price_val is not None:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO price_history
+                        (doc_id, art_id, ticket_id, ticket_date, unit_price)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (doc_id, art_id, str(ticket_id), seen_date[:10], price_val),
+                    )
+
     def get_frequent_products(
         self,
         min_purchases: int = 2,
@@ -149,6 +185,79 @@ class SQLiteStorage:
                 (int(min_purchases), int(limit)),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def get_spending_summary(self, year_month: str | None = None) -> dict[str, Any]:
+        prefix = (year_month or "").strip()
+        with self._connect() as conn:
+            if prefix:
+                rows = conn.execute(
+                    """
+                    SELECT ticket_id, ticket_date, total_amount
+                    FROM tickets_procesados
+                    WHERE ticket_date LIKE ?
+                    """,
+                    (f"{prefix}%",),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT ticket_id, ticket_date, total_amount FROM tickets_procesados"
+                ).fetchall()
+        return aggregate_spending([dict(r) for r in rows], year_month=prefix or None)
+
+    def get_price_history(
+        self,
+        product_query: str,
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        needle = strip_accents(product_query)
+        if not needle:
+            return []
+
+        with self._connect() as conn:
+            products = conn.execute(
+                """
+                SELECT doc_id, art_id, raw_name, count, last_price, last_seen
+                FROM habituales
+                ORDER BY count DESC, raw_name ASC
+                """
+            ).fetchall()
+
+            matched = [
+                p for p in products
+                if needle in strip_accents(p["raw_name"])
+                or (p["art_id"] and needle == strip_accents(p["art_id"]))
+            ][: int(limit)]
+
+            results: list[dict[str, Any]] = []
+            for prod in matched:
+                hist_rows = conn.execute(
+                    """
+                    SELECT ticket_date AS date, unit_price AS price
+                    FROM price_history
+                    WHERE doc_id = ?
+                    ORDER BY ticket_date ASC, id ASC
+                    """,
+                    (prod["doc_id"],),
+                ).fetchall()
+                history = [dict(r) for r in hist_rows]
+                if not history and prod["last_price"] is not None:
+                    history = [
+                        {
+                            "date": str(prod["last_seen"] or "")[:10],
+                            "price": prod["last_price"],
+                        }
+                    ]
+
+                stats = compute_price_stats(history)
+                results.append(
+                    {
+                        "art_id": prod["art_id"] or "",
+                        "name": prod["raw_name"],
+                        "count": prod["count"],
+                        **stats,
+                    }
+                )
+        return results
 
     def filter_unnotified(self, matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not matches:

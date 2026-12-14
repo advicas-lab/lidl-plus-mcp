@@ -37,7 +37,7 @@ def create_mcp_server(
 
     @mcp.tool()
     def sync_receipts(max_pages: int = 2) -> dict[str, Any]:
-        """Sincroniza los tickets nuevos de Lidl Plus en el backend de almacenamiento configurado."""
+        """Sincroniza los tickets nuevos de Lidl Plus (artículos, precios unitarios e importe total)."""
         return sync_new_receipts(max_pages=max_pages)
 
     @mcp.tool()
@@ -69,5 +69,15 @@ def create_mcp_server(
         offers = get_compact_offers()
         coupons = get_compact_coupons()
         return match_offers(habituales, offers, coupons)
+
+    @mcp.tool()
+    def get_spending_summary(year_month: str | None = None) -> dict[str, Any]:
+        """Devuelve el resumen de gasto en Lidl (total, ticket medio y desglose mensual). Filtra opcionalmente por 'YYYY-MM' o 'YYYY'."""
+        return get_storage().get_spending_summary(year_month=year_month)
+
+    @mcp.tool()
+    def get_price_history(product_query: str, limit: int = 10) -> list[dict[str, Any]]:
+        """Consulta el historial de precios, mínimo, máximo y variación porcentual de un producto por nombre parcial o código de artículo."""
+        return get_storage().get_price_history(product_query=product_query, limit=limit)
 
     return mcp

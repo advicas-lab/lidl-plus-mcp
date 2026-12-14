@@ -1,4 +1,5 @@
 from html.parser import HTMLParser
+import re
 from typing import Any
 
 from lidlplus_api import LidlPlusApi
@@ -34,6 +35,30 @@ def _short_date(value: Any) -> str:
     return text[:10] if len(text) >= 10 else text
 
 
+def _extract_total_amount(
+    detail: dict[str, Any],
+    summary: dict[str, Any],
+) -> float | None:
+    for container in (detail, summary):
+        if not isinstance(container, dict):
+            continue
+        for key in ("totalAmount", "total", "amount"):
+            parsed = _parse_price(container.get(key))
+            if parsed is not None:
+                return parsed
+
+    html_body = str((detail or {}).get("htmlPrintedReceipt") or "")
+    if html_body:
+        match = re.search(
+            r"\bTOTAL\b[^0-9]{0,40}([0-9]+[.,][0-9]{2})",
+            html_body,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            return _parse_price(match.group(1))
+    return None
+
+
 class _HtmlReceiptParser(HTMLParser):
     """Extrae artículos únicos desde htmlPrintedReceipt en tickets de Lidl Plus."""
 
@@ -55,7 +80,6 @@ class _HtmlReceiptParser(HTMLParser):
         if not desc:
             return
 
-        # Evita contar dos veces artículos a granel con 2 líneas <span> por producto
         dedup_key = f"id:{art_id}" if art_id else f"name:{normalize_name(desc)}"
         if dedup_key in self._seen_keys:
             return
@@ -79,7 +103,6 @@ def _parse_receipt_items(detail: dict[str, Any]) -> list[dict[str, Any]]:
         if parser.items:
             return parser.items
 
-    # Respaldo por si algún ticket llega estructurado en JSON
     raw_items = detail.get("itemsLine") or detail.get("items") or []
     parsed: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -139,8 +162,14 @@ def sync_new_receipts(max_pages: int | None = None) -> dict[str, Any]:
             detail = lidl.receipt(ticket_id)
             parsed_items = _parse_receipt_items(detail)
             ticket_date = _short_date(detail.get("date") or summary.get("date"))
+            total_amount = _extract_total_amount(detail, summary)
 
-            storage.save_ticket_items(ticket_id, ticket_date, parsed_items)
+            storage.save_ticket_items(
+                ticket_id,
+                ticket_date,
+                parsed_items,
+                total_amount=total_amount,
+            )
             processed_ids.add(ticket_id)
             new_tickets += 1
             new_items += len(parsed_items)
