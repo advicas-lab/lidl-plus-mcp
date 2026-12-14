@@ -1,109 +1,103 @@
 # Lidl Plus MCP & Automated Watcher
 
+**English** | [Español](README.es.md)
+
 [![CI](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Servidor **Model Context Protocol (MCP)** modular para **Lidl Plus** escrito en Python, diseñado con arquitectura desacoplada para funcionar en dos modos según lo que necesites:
+A modular **Model Context Protocol (MCP)** server for **Lidl Plus** written in Python, designed with a decoupled architecture so you can run it in three different ways depending on your needs:
 
-1. **Modo MCP Local (2 minutos, 0 configuraciones en la nube):** conecta tus tickets, productos habituales, folleto semanal y cupones de Lidl Plus directamente a **Claude Desktop**, **Cursor**, **T3 Code** o cualquier cliente MCP mediante transporte `stdio` y almacenamiento **SQLite** local.
-2. **Suite Completa Serverless en Google Cloud (0,00 €/mes):** despliegue 24/7 en **Cloud Run + Firestore + Cloud Scheduler** que revisa tus compras automáticamente, cruza ofertas y cupones con **Gemini (`gemini-3.5-flash-lite`)**, **activa automáticamente los cupones coincidentes** y añade un **bot interactivo de Telegram**.
+1. **Local MCP Server (2 minutes, zero cloud setup):** connect your Lidl Plus receipts, frequent purchases, weekly leaflet offers, and coupons directly to **Claude Desktop**, **Cursor**, **T3 Code**, or any MCP client over `stdio` backed by local **SQLite**.
+2. **Self-Hosted via Docker Compose:** spin up a Bearer-authenticated Streamable HTTP MCP server + watcher with persistent SQLite storage on your own NAS, Raspberry Pi, or VPS.
+3. **Full Serverless Suite on Google Cloud ($0/month):** 24/7 deployment on **Cloud Run + Firestore + Cloud Scheduler** that syncs receipts automatically, matches offers and coupons using exact ID matching + **Gemini (`gemini-3.5-flash-lite`)**, **auto-activates matching coupons**, and includes an **interactive Telegram bot**.
 
-> **Aviso legal (Disclaimer):** Este es un proyecto independiente de código abierto sin afiliación, patrocinio ni relación oficial con Lidl Stiftung & Co. KG. Utiliza la librería comunitaria no oficial [`lidlplus-api`](https://pypi.org/project/lidlplus-api/) y está pensado exclusivamente para uso personal bajo responsabilidad de cada usuario.
+> **Disclaimer:** This is an independent open-source project with no affiliation, endorsement, or official relationship with Lidl Stiftung & Co. KG. It relies on the unofficial community library [`lidlplus-api`](https://pypi.org/project/lidlplus-api/) and is intended strictly for personal use at your own discretion.
 
 ---
 
-## Modos de uso disponibles
+## Deployment Modes
 
-| Modo | Instalación | Dependencias externas | Almacenamiento | Caso de uso ideal |
+| Mode | Setup | Required Credentials | Storage | Best For |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. MCP Local (`stdio`)** | `pip install .` | Solo `LIDL_REFRESH_TOKEN` y `LIDL_STORE_ID` | SQLite local (`~/.lidl-mcp/lidl.db`) | Consultar tickets, ofertas y activar cupones desde Claude Desktop, Cursor o T3 Code |
-| **2. MCP Remoto (`HTTP`)** | `pip install ".[gcp]"` | Las anteriores + `MCP_BEARER_TOKEN` | SQLite o Firestore | Conectar clientes MCP remotos, n8n o Home Assistant |
-| **3. Suite 24/7 (GCP + Telegram)** | `Dockerfile` (`pip install ".[all]"`) | Google Cloud (capa gratuita) + Gemini + Telegram | Firestore | Alertas automáticas semanales, auto-activación de cupones y chat en Telegram desde el móvil |
+| **1. Local MCP (`stdio`)** | `uvx lidl-plus-mcp` or `pip install .` | `LIDL_REFRESH_TOKEN`, `LIDL_STORE_ID` | Local SQLite (`~/.lidl-mcp/lidl.db`) | Querying receipts, offers & activating coupons from Claude Desktop, Cursor, or T3 Code |
+| **2. Self-Hosted (`Docker`)** | `docker compose up -d` | Above + `MCP_BEARER_TOKEN` | SQLite Docker volume (`/data/lidl.db`) | Remote MCP clients, n8n, or Home Assistant on your own server |
+| **3. 24/7 Cloud Suite (GCP)** | `Dockerfile` (`pip install ".[all]"`) | GCP Always Free + Gemini + Telegram | Firestore | Automated weekly deal alerts, coupon auto-activation & mobile Telegram assistant |
 
 ---
 
-## Estructura del proyecto
+## Project Structure
 
 ```text
 lidl-plus-mcp/
-├── pyproject.toml                 # Empaquetado modular con extras [ai], [gcp], [telegram], [all]
-├── Dockerfile                     # Imagen lista para Google Cloud Run
-├── .env.example                   # Plantilla de variables para entorno local
-├── secrets.example.json           # Plantilla de secreto unificado para GCP Secret Manager
+├── pyproject.toml                 # Modular extras: [ai], [gcp], [telegram], [dev], [all]
+├── Dockerfile                     # Production image for Cloud Run & self-hosting
+├── docker-compose.yml             # One-command self-hosting with persistent SQLite
+├── .env.example                   # Environment template for local & Docker modes
+├── secrets.example.json           # Unified JSON secret template for GCP Secret Manager
 ├── deploy/gcp/
-│   ├── ar_cleanup.json            # Política de limpieza de Artifact Registry (keepCount: 1)
-│   └── gcs_lifecycle.json         # Borrado automático de fuentes de build a los 7 días
+│   ├── ar_cleanup.json            # Artifact Registry policy (keepCount: 1)
+│   └── gcs_lifecycle.json         # Delete Cloud Build source archives after 7 days
+├── tests/                         # Offline unit tests (SQLite, receipt parser, matcher)
 └── src/lidl_mcp/
-    ├── config.py                  # Configuración progresiva (env o JSON APP_CONFIG)
+    ├── config.py                  # Progressive Pydantic settings (env or APP_CONFIG JSON)
     ├── core/
-    │   ├── lidl_client.py         # Cliente Lidl Plus: tickets HTML/JSON, folleto, cupones y activación
-    │   └── matcher.py             # Cruce exacto por productIds + cruce semántico opcional con Gemini
+    │   ├── lidl_client.py         # Lidl Plus client: HTML/JSON receipts, offers & coupons
+    │   └── matcher.py             # Exact productIds matching + optional Gemini semantic pass
     ├── storage/
-    │   ├── base.py                # Contrato común (Protocol)
-    │   ├── sqlite.py              # Backend por defecto en local (sqlite3 stdlib)
-    │   ├── firestore.py           # Backend serverless para Google Cloud Firestore
-    │   └── factory.py             # Selección dinámica según STORAGE_BACKEND
+    │   ├── base.py                # Shared StorageBackend Protocol
+    │   ├── sqlite.py              # Default zero-dependency local backend
+    │   ├── firestore.py           # Lazy-loaded Google Cloud Firestore backend
+    │   └── factory.py             # Selects sqlite or firestore via STORAGE_BACKEND
     ├── mcp/
-    │   ├── server.py              # Definición de FastMCP y las 6 herramientas MCP
-    │   └── cli.py                 # Punto de entrada CLI (stdio / streamable-http)
+    │   ├── server.py              # FastMCP server exposing the 6 Lidl Plus tools
+    │   └── cli.py                 # CLI entrypoint (stdio / streamable-http)
     ├── integrations/
-    │   ├── notifier.py            # Alertas HTML de novedades y fallos de token en Telegram
-    │   └── telegram_bot.py        # Webhook seguro, comandos / y asistente con function calling
+    │   ├── notifier.py            # Telegram HTML alerts for deals & token expiry warnings
+    │   └── telegram_bot.py        # Secured webhook, / commands & tool-calling assistant
     └── web/
-        └── app.py                 # API FastAPI: BearerAuth, /cron/check-offers, /telegram/* y /mcp
+        └── app.py                 # FastAPI app: BearerAuth, /cron/check-offers, /telegram/* & /mcp
 ```
 
 ---
 
-## Herramientas MCP expuestas
+## Exposed MCP Tools
 
-El servidor registra 6 herramientas estándar compatibles con cualquier cliente MCP:
-
-* `sync_receipts(max_pages=2)` — Descarga los tickets recientes de Lidl Plus e indexa frecuencia y último precio unitario.
-* `list_frequent_products(min_purchases=2)` — Lista los productos habituales ordenados por número de compras.
-* `list_weekly_offers()` — Obtiene las ofertas vigentes del folleto en la tienda configurada (`LIDL_STORE_ID`).
-* `list_coupons()` — Lista todos los cupones disponibles en tu cuenta con su estado `is_activated`.
-* `activate_coupon(coupon_id)` — Activa un cupón concreto en tu cuenta de Lidl Plus mediante su ID.
-* `find_matching_offers(min_purchases=None)` — Cruza tus habituales contra el folleto y los cupones. Si `GEMINI_API_KEY` está configurada, combina coincidencia exacta por código de artículo (`productIds`) con análisis semántico para cupones y nombres truncados de ticket; si no hay clave de Gemini, ejecuta el cruce exacto sin requerir API externa.
+* `sync_receipts(max_pages=2)` — Fetches recent Lidl Plus receipts and indexes purchase frequency and last unit price.
+* `list_frequent_products(min_purchases=2)` — Lists recurring grocery items ordered by purchase count.
+* `list_weekly_offers()` — Retrieves active leaflet offers for the configured store (`LIDL_STORE_ID`).
+* `list_coupons()` — Lists all available account coupons along with their `is_activated` status.
+* `activate_coupon(coupon_id)` — Activates a specific coupon on your Lidl Plus account by ID.
+* `find_matching_offers(min_purchases=None)` — Cross-references your frequent items against active offers and coupons. When `GEMINI_API_KEY` is configured, it combines exact Lidl article-code matching (`productIds`) with semantic matching for coupons and truncated receipt names; otherwise it gracefully degrades to exact ID matching with zero external LLM calls.
 
 ---
 
-## Inicio rápido: Modo 1 (Solo MCP en local con SQLite)
+## Quick Start: Mode 1 (Local MCP with SQLite)
 
-### 1. Obtener tu `LIDL_REFRESH_TOKEN` y `LIDL_STORE_ID`
+### 1. Get your `LIDL_REFRESH_TOKEN` and `LIDL_STORE_ID`
 
-Necesitas un *refresh token* de tu cuenta de Lidl Plus y el identificador de tu tienda habitual (por ejemplo `ES3002`, visible en los detalles de tienda dentro de la app o en los metadatos de tus tickets):
+Generate a refresh token for your Lidl Plus account and note your regular store ID (e.g., `ES3002`, found in your store details or receipt metadata):
 
 ```bash
 pip install "lidlplus-api[auth]"
 lidl-plus auth
 ```
 
-*(Si no instalas el extra `[auth]` de Playwright, verás el aviso informativo `Playwright not found...`; es normal cuando ya dispones de tu token).*
+*(Note: if Playwright is not installed, `lidlplus-api` prints an informational `Playwright not found...` message on import; this is harmless once you already have your `LIDL_REFRESH_TOKEN`.)*
 
-### 2. Instalar el servidor MCP
+### 2. Add to your MCP Client (`stdio`)
 
-```bash
-git clone [https://github.com/advicas-lab/lidl-plus-mcp.git](https://github.com/advicas-lab/lidl-plus-mcp.git)
-cd lidl-plus-mcp
+#### Option A: Zero-install via `uvx` (recommended once published on PyPI)
 
-python3 -m venv .venv
-source .venv/bin/activate   # En Windows: .venv\Scripts\activate
-pip install .
-```
-
-### 3. Configurar en tu cliente MCP (`stdio`)
-
-Añade el servidor a la configuración MCP de **Claude Desktop**, **Cursor** o **T3 Code** apuntando al ejecutable `lidl-mcp` de tu entorno virtual:
+Add this entry to **Claude Desktop**, **Cursor**, or **T3 Code**:
 
 ```json
 {
   "mcpServers": {
     "lidl-plus": {
-      "command": "/ruta/absoluta/a/lidl-plus-mcp/.venv/bin/lidl-mcp",
-      "args": ["--transport", "stdio"],
+      "command": "uvx",
+      "args": ["lidl-plus-mcp", "--transport", "stdio"],
       "env": {
-        "LIDL_REFRESH_TOKEN": "tu_refresh_token_de_lidl_plus",
+        "LIDL_REFRESH_TOKEN": "your_lidl_plus_refresh_token",
         "LIDL_STORE_ID": "ES0000",
         "LIDL_LANGUAGE": "es",
         "LIDL_COUNTRY": "ES",
@@ -115,144 +109,124 @@ Añade el servidor a la configuración MCP de **Claude Desktop**, **Cursor** o *
 }
 ```
 
-> **Consejo:** Si quieres activar también el cruce semántico dentro de `find_matching_offers`, añade `"GEMINI_API_KEY": "tu_clave"` en `env` e instala con `pip install ".[ai]"`. Si no la pones, el propio LLM de tu cliente MCP (Claude, GPT, etc.) puede llamar directamente a `list_frequent_products`, `list_weekly_offers` y `list_coupons` y razonar sobre ellos.
+#### Option B: Local install from source
+
+```bash
+git clone [https://github.com/advicas-lab/lidl-plus-mcp.git](https://github.com/advicas-lab/lidl-plus-mcp.git)
+cd lidl-plus-mcp
+python3 -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install .
+```
+
+Then set `"command"` to `/absolute/path/to/lidl-plus-mcp/.venv/bin/lidl-mcp`.
+
+> **Tip:** To enable semantic matching inside `find_matching_offers`, install with `pip install ".[ai]"` (or `uvx --from "lidl-plus-mcp[ai]" lidl-mcp`) and add `"GEMINI_API_KEY"` to `env`. Without it, your MCP client's own LLM can directly inspect `list_frequent_products`, `list_weekly_offers`, and `list_coupons`.
 
 ---
 
-## Modo 2: Servidor MCP remoto por HTTP
+## Mode 2: Self-Hosting with Docker Compose
 
-Si deseas exponer el servidor por red (por ejemplo para **T3 Code remoto**, **n8n** o **Docker**), puedes arrancarlo directamente con transporte *Streamable HTTP*:
+1. Create your `.env` file and populate at least `LIDL_REFRESH_TOKEN`, `LIDL_STORE_ID`, and a strong `MCP_BEARER_TOKEN` (`openssl rand -hex 32`):
+   ```bash
+   cp .env.example .env
+   ```
+2. Start the container with persistent SQLite storage:
+   ```bash
+   docker compose up -d --build
+   ```
+3. Verify the health endpoint:
+   ```bash
+   curl http://localhost:8080/health
+   # {"status":"ok"}
+   ```
 
-```bash
-export LIDL_REFRESH_TOKEN="tu_refresh_token"
-export LIDL_STORE_ID="ES0000"
-
-lidl-mcp --transport streamable-http --host 0.0.0.0 --port 8000 --allow-all-hosts
-```
-
-El endpoint MCP quedará disponible en `http://localhost:8000/mcp`. Si prefieres protección por cabecera `Authorization: Bearer <TOKEN>`, arranca la aplicación web completa con Uvicorn:
-
-```bash
-export MCP_BEARER_TOKEN="$(openssl rand -hex 32)"
-uvicorn lidl_mcp.web.app:app --host 0.0.0.0 --port 8000
-```
+The Streamable HTTP MCP endpoint is served at `http://localhost:8080/mcp` (`Authorization: Bearer <MCP_BEARER_TOKEN>`), and automated checks can be triggered via `POST http://localhost:8080/cron/check-offers`.
 
 ---
 
-## Modo 3: Despliegue completo 24/7 en Google Cloud (0,00 €/mes) + Bot de Telegram
+## Mode 3: Full Serverless Suite on Google Cloud ($0/month) + Telegram Bot
 
-Esta arquitectura mantiene toda la ejecución dentro de los límites **Always Free** de Google Cloud:
+Everything fits within Google Cloud's **Always Free** tier:
 
-* **Cloud Run (`europe-southwest1`):** escala a `0` instancias en reposo, `512 MiB`, `1 vCPU`, `--cpu-throttling`.
-* **Firestore (`europe-southwest1`):** modo nativo en capa gratuita (`1 GiB`, 50.000 lecturas/día).
-* **Cloud Scheduler (`europe-west1`):** ejecución automática lunes y jueves a las `08:30` (`Europe/Madrid`).
-* **Secret Manager:** 1 único secreto JSON (`lidl-app-config`) con 1 versión activa.
-* **Artifact Registry + Cloud Storage:** políticas incluidas en `deploy/gcp/` para conservar solo **1 imagen** y purgar los `.zip` de build a los **7 días**.
-
-### 1. Habilitar APIs y crear Firestore
+* **Cloud Run (`europe-southwest1`):** scales to `0`, `512 MiB`, `1 vCPU`, `--cpu-throttling`.
+* **Firestore (`europe-southwest1`):** Native mode free tier (`1 GiB`, 50k reads/day).
+* **Cloud Scheduler (`europe-west1`):** runs Mondays & Thursdays at `08:30` (`Europe/Madrid`).
+* **Secret Manager:** single JSON secret (`lidl-app-config`), keeping only 1 active version.
+* **Artifact Registry & Cloud Storage:** cleanup policies in `deploy/gcp/` keep only **1 image** and purge build `.zip` files after **7 days**.
 
 ```bash
-export PROJECT_ID="<TU_PROJECT_ID>"
+export PROJECT_ID="<YOUR_PROJECT_ID>"
 export REGION="europe-southwest1"
 export SCHEDULER_REGION="europe-west1"
 
 gcloud config set project "$PROJECT_ID"
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com firestore.googleapis.com \
+  secretmanager.googleapis.com cloudscheduler.googleapis.com
 
-gcloud services enable \
-  run.googleapis.com \
-  cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com \
-  firestore.googleapis.com \
-  secretmanager.googleapis.com \
-  cloudscheduler.googleapis.com
+gcloud firestore databases create --location="$REGION" --type=firestore-native
 
-gcloud firestore databases create \
-  --location="$REGION" \
-  --type=firestore-native
-```
-
-### 2. Guardar configuración en Secret Manager
-
-Copia `secrets.example.json` a `/tmp/secrets.json`, rellena tus valores reales (`LIDL_REFRESH_TOKEN`, `LIDL_STORE_ID`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y un `MCP_BEARER_TOKEN` generado con `openssl rand -hex 32`) y súbelo:
-
-```bash
+# Upload secrets.example.json filled with your values as /tmp/secrets.json
 gcloud secrets create lidl-app-config --replication-policy="automatic"
 gcloud secrets versions add lidl-app-config --data-file=/tmp/secrets.json
 rm -f /tmp/secrets.json
 
 PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
-
 gcloud secrets add-iam-policy-binding lidl-app-config \
   --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
   --role="roles/secretmanager.secretAccessor"
-```
 
-### 3. Desplegar en Cloud Run
-
-```bash
 gcloud run deploy lidl-mcp-watcher \
-  --source . \
-  --region="$REGION" \
-  --memory=512Mi \
-  --cpu=1 \
-  --timeout=180 \
-  --min-instances=0 \
-  --max-instances=1 \
-  --cpu-throttling \
+  --source . --region="$REGION" \
+  --memory=512Mi --cpu=1 --timeout=180 \
+  --min-instances=0 --max-instances=1 --cpu-throttling \
   --allow-unauthenticated \
   --set-secrets="APP_CONFIG=lidl-app-config:latest"
 
 export SERVICE_URL=$(gcloud run services describe lidl-mcp-watcher \
-  --region="$REGION" \
-  --format='value(status.url)')
-```
+  --region="$REGION" --format='value(status.url)')
 
-### 4. Programar el cron y registrar el bot de Telegram
-
-```bash
-# 1. Tarea programada lunes y jueves a las 08:30 (hora de Madrid)
+# Schedule twice-weekly checks & register Telegram bot webhook
 gcloud scheduler jobs create http lidl-ofertas-semanales \
-  --location="$SCHEDULER_REGION" \
-  --schedule="30 8 * * 1,4" \
-  --time-zone="Europe/Madrid" \
-  --uri="${SERVICE_URL}/cron/check-offers" \
-  --http-method=POST \
-  --attempt-deadline=180s \
-  --headers="Authorization=Bearer <TU_MCP_BEARER_TOKEN>"
+  --location="$SCHEDULER_REGION" --schedule="30 8 * * 1,4" \
+  --time-zone="Europe/Madrid" --uri="${SERVICE_URL}/cron/check-offers" \
+  --http-method=POST --attempt-deadline=180s \
+  --headers="Authorization=Bearer <YOUR_MCP_BEARER_TOKEN>"
 
-# 2. Webhook interactivo y menú de comandos en Telegram
 curl -sS -X POST \
   "${SERVICE_URL}/telegram/setup-webhook?webhook_url=${SERVICE_URL}/telegram/webhook" \
-  -H "Authorization: Bearer <TU_MCP_BEARER_TOKEN>"
-```
+  -H "Authorization: Bearer <YOUR_MCP_BEARER_TOKEN>"
 
-### 5. Activar limpieza automática (coste 0,00 €)
-
-```bash
+# Apply $0 storage cleanup policies
 gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy \
-  --location="$REGION" \
-  --policy=deploy/gcp/ar_cleanup.json \
-  --no-dry-run
+  --location="$REGION" --policy=deploy/gcp/ar_cleanup.json --no-dry-run
 
 gcloud storage buckets update "gs://run-sources-${PROJECT_ID}-${REGION}" \
   --lifecycle-file=deploy/gcp/gcs_lifecycle.json
 ```
 
----
+### Telegram Bot Commands
 
-## Comandos del Bot de Telegram
+Access is strictly restricted to your configured `TELEGRAM_CHAT_ID` and validated via `X-Telegram-Bot-Api-Secret-Token`:
 
-Una vez registrado el webhook, el bot responde únicamente a tu `TELEGRAM_CHAT_ID`:
-
-* `/ofertas` — Cruza tus productos habituales contra el folleto y cupones vigentes hoy.
-* `/cupones` — Muestra todos tus cupones disponibles (`✅` activos / `⬜` pendientes).
-* `/habituales` — Lista tus 25 productos más comprados con su último precio pagado.
-* `/revisar` — Sincroniza tickets nuevos, auto-activa cupones coincidentes y envía alertas nuevas.
-* `/ayuda` — Muestra ejemplos de uso.
-* **Texto libre:** puedes preguntarle cosas como *«¿Está en oferta la pasta o la bebida de avena?»* o *«Actívame el cupón de mozzarella»*; Gemini invocará las herramientas reales de tu cuenta antes de contestar.
+* `/ofertas` — Matches your frequent products against active offers and coupons right now.
+* `/cupones` — Lists all account coupons (`✅` active / `⬜` inactive).
+* `/habituales` — Displays your top 25 most purchased items and last paid price.
+* `/revisar` — Syncs new receipts, auto-activates matching coupons, and sends new alerts.
+* `/ayuda` — Displays usage help and natural-language examples (e.g., *"Activate the mozzarella coupon"* or *"How much did I last pay for cashews?"*).
 
 ---
 
-## Licencia
+## Development & Tests
 
-Distribuido bajo licencia **MIT**. Consulta el archivo [`LICENSE`](LICENSE) para más detalles.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest -v
+```
+
+## License
+
+Released under the **MIT License**. See [`LICENSE`](LICENSE) for details.

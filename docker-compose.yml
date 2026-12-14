@@ -1,0 +1,32 @@
+services:
+  lidl-plus-mcp:
+    build: .
+    container_name: lidl-plus-mcp
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file:
+      - .env
+    environment:
+      - STORAGE_BACKEND=sqlite
+      - SQLITE_PATH=/data/lidl.db
+      - PORT=8080
+    volumes:
+      - lidl_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    # Por defecto arranca la API FastAPI (requiere MCP_BEARER_TOKEN en .env).
+    # Si solo quieres el MCP sin autenticación en tu red local, descomenta:
+    # command: ["lidl-mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8080", "--allow-all-hosts"]
+
+volumes:
+  lidl_data:

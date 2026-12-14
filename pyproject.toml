@@ -5,11 +5,33 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lidl-plus-mcp"
 version = "0.1.0"
-description = "Servidor MCP modular para Lidl Plus con soporte opcional para Gemini, bot de Telegram y despliegue serverless a 0 EUR en Google Cloud."
+description = "Modular MCP server for Lidl Plus with SQLite/Firestore storage, optional Gemini matching, Telegram bot & 0€ Google Cloud Run deploy."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
+authors = [
+    { name = "advicas-lab" },
+]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "lidl",
+    "lidl-plus",
+    "gemini",
+    "telegram",
+    "fastapi",
+    "cloud-run",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Home Automation",
+    "Topic :: Software Development :: Libraries",
+]
 dependencies = [
     "httpx>=0.28.0",
     "lidlplus-api>=0.0.3",
@@ -40,6 +62,11 @@ all = [
 
 [project.scripts]
 lidl-mcp = "lidl_mcp.mcp.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/advicas-lab/lidl-plus-mcp"
+Repository = "https://github.com/advicas-lab/lidl-plus-mcp"
+Issues = "https://github.com/advicas-lab/lidl-plus-mcp/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

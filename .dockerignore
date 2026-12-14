@@ -1,5 +1,6 @@
 .git
 .gitignore
+.github
 .env
 .env.*
 secrets.json
@@ -7,5 +8,6 @@ __pycache__
 *.pyc
 *.db
 .venv
-README.md
+tests
 deploy
+docker-compose.yml
