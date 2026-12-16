@@ -6,6 +6,10 @@
 [![CI](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+### Demo (56s)
+
+https://github.com/user-attachments/assets/977448a7-4af8-4cd1-b38a-4241b03cf3c7
+
 A modular **Model Context Protocol (MCP)** server for **Lidl Plus** written in Python, designed with a decoupled architecture so you can run it in three different ways depending on your needs:
 
 1. **Local MCP Server (2 minutes, zero cloud setup):** connect your Lidl Plus receipts, frequent purchases, weekly leaflet offers, and coupons directly to **Claude Desktop**, **Cursor**, **T3 Code**, or any MCP client over `stdio` backed by local **SQLite**.
