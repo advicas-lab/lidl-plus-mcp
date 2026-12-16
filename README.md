@@ -12,7 +12,7 @@ A modular **Model Context Protocol (MCP)** server for **Lidl Plus** written in P
 
 1. **Local MCP Server (2 minutes, zero cloud setup):** connect your Lidl Plus receipts, frequent purchases, weekly leaflet offers, and coupons directly to **Claude Desktop**, **Cursor**, **T3 Code**, or any MCP client over `stdio` backed by local **SQLite**.
 2. **Self-Hosted via Docker Compose:** spin up a Bearer-authenticated Streamable HTTP MCP server + watcher with persistent SQLite storage on your own NAS, Raspberry Pi, or VPS.
-3. **Full Serverless Suite on Google Cloud ($0/month):** 24/7 deployment on **Cloud Run + Firestore + Cloud Scheduler** that syncs receipts automatically, matches offers and coupons using exact ID matching + optional LLM-agnostic matching (Gemini, OpenAI, Ollama, OpenRouter)**, **auto-activates matching coupons**, and includes an **interactive Telegram bot**.
+3. **Full Serverless Suite on Google Cloud ($0/month):** 24/7 deployment on **Cloud Run + Firestore + Cloud Scheduler** that syncs receipts automatically, matches offers and coupons using exact **ID matching + optional LLM-agnostic matching (Gemini, OpenAI, Ollama, OpenRouter)**, **auto-activates matching coupons**, and includes an **interactive Telegram bot**.
 
 > **Disclaimer:** This is an independent open-source project with no affiliation, endorsement, or official relationship with Lidl Stiftung & Co. KG. It relies on the unofficial community library [`lidlplus-api`](https://pypi.org/project/lidlplus-api/) and is intended strictly for personal use at your own discretion.
 
