@@ -6,8 +6,7 @@
 [![CI](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/advicas-lab/lidl-plus-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-
-https://github.com/user-attachments/assets/977448a7-4af8-4cd1-b38a-4241b03cf3c7
+https://github.com/user-attachments/assets/16b7588b-4d03-4020-9dd9-020427c90ba3
 
 A modular **Model Context Protocol (MCP)** server for **Lidl Plus** written in Python, designed with a decoupled architecture so you can run it in three different ways depending on your needs:
 
